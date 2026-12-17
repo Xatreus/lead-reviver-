@@ -1,31 +1,77 @@
+x-runtime: &runtime
+  build: .
+  read_only: true
+  tmpfs:
+    - /tmp:size=32m,mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 140
+  mem_limit: 768m
+
 services:
   db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.1-pg16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: lead_reviver
       POSTGRES_USER: lead_reviver
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database owner password}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lead_reviver -d lead_reviver"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
 
-  app:
-    build: .
-    env_file:
-      - .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://lead_reviver:${POSTGRES_PASSWORD:-change-this-local-password}@db:5432/lead_reviver
-    ports:
-      - "8000:8000"
+  migrate:
+    <<: *runtime
+    command: ["python", "-m", "app.bootstrap"]
     depends_on:
       db:
         condition: service_healthy
+    environment:
+      DB_HOST: db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database owner password}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set a separate runtime password}
+
+  app:
+    <<: *runtime
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DB_HOST: db
+      DB_USER: reviver_api
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?Set a separate runtime password}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      WORKSPACE_KEYS: ${WORKSPACE_KEYS:?Set at least one workspace key}
+      CREDENTIAL_KEY: ${CREDENTIAL_KEY:-}
+      AI_FALLBACK_ORDER: ${AI_FALLBACK_ORDER-groq,gemini,zai,nvidia,cloudflare,openrouter}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      ZAI_API_KEY: ${ZAI_API_KEY:-}
+      ZAI_MODEL: ${ZAI_MODEL:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_MODEL: ${NVIDIA_MODEL:-}
+      CLOUDFLARE_API_KEY: ${CLOUDFLARE_API_KEY:-}
+      CLOUDFLARE_MODEL: ${CLOUDFLARE_MODEL:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   postgres_data:

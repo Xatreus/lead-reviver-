@@ -1,0 +1,3 @@
+name,email,phone,company,source,status,deal_value,notes,last_contact_at,next_follow_up_at,opted_out
+Maya Chen,maya@example.com,,Northstar Studio,Referral,proposal,18000,Asked about onboarding for a pilot.,2026-01-01,2026-02-01,false
+June Davis,june@example.com,,Arc Supply,Website,do_not_contact,0,No further contact requested.,,,true

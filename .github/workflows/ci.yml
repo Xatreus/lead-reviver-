@@ -1,21 +1,52 @@
 name: CI
+
 on:
   push:
   pull_request:
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - run: python -m pip install --upgrade pip
-      - run: pip install -e ".[dev]"
-      - run: ruff check app tests migrations
-      - run: pytest
+      - run: python -m pip install --require-hashes -r requirements.txt
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check app tests migrations && ruff format --check app tests migrations
+      - run: node --check app/static/app.js
+      - run: python -m pytest
+      - name: Exercise queue, credentials, sources and downloads in Chromium
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python tests/browser_smoke.py
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Verify migrated Compose stack
+        run: |
+          python -m app.setup_env
+          docker compose up --build --wait --wait-timeout 150
+          curl --fail --silent http://127.0.0.1:8000/ready
+          docker compose exec -T app python - < tests/postgres_smoke.py
+      - name: Shut down temporary stack
+        if: always()
+        run: docker compose down -v

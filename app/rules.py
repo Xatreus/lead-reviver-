@@ -11,12 +11,16 @@ def parse_datetime(value):
     return result.replace(tzinfo=UTC) if result.tzinfo is None else result
 
 
+INACTIVE = {"won", "lost", "unqualified", "do_not_contact"}
+
+
 def revival_score(lead, now=None):
     """Explainable heuristic score from 0-100; not a predictive model."""
     now = now or datetime.now(UTC)
     status = str(lead.get("status", "new")).lower()
-    if lead.get("opted_out") or status in {"won", "lost", "do_not_contact", "unqualified"}:
-        return {"score": 0, "reasons": [f"Lead status is {status}; do not prioritize."]}
+    if lead.get("opted_out") or status in INACTIVE:
+        reason = "Opted out" if lead.get("opted_out") else status.replace("_", " ").capitalize()
+        return {"score": 0, "reasons": [reason + ". Excluded from the revival queue."]}
     score, reasons = 20, ["Base score for an active lead."]
     last = parse_datetime(lead.get("last_contact_at"))
     if last:

@@ -1,136 +1,165 @@
 import math
-import os
+import re
+from datetime import UTC, datetime
+from heapq import nlargest
 
-from google import genai
-from google.genai import types
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import KnowledgeChunk, KnowledgeDocument
+from app.providers import Unavailable, post
 
-EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
+EMBEDDING_MODEL = "gemini-embedding-2"
 EMBEDDING_DIMENSIONS = 768
 
 
 def split_text(text: str, chunk_size: int = 900, overlap: int = 120) -> list[str]:
-    cleaned = " ".join(text.split())
-    if not cleaned:
-        return []
+    if not 0 <= overlap < chunk_size:
+        raise ValueError("Invalid chunk overlap.")
+    text = " ".join(text.split())
     chunks = []
-    start = 0
-    while start < len(cleaned):
-        end = min(start + chunk_size, len(cleaned))
-        chunks.append(cleaned[start:end])
-        if end == len(cleaned):
+    while text:
+        chunks.append(text[:chunk_size])
+        if len(text) <= chunk_size:
             break
-        start = end - overlap
+        text = text[chunk_size - overlap :]
     return chunks
 
 
-def embed_text(text: str, api_key: str, task_type: str) -> list[float]:
-    client = genai.Client(api_key=api_key)
-    if "embedding-2" in EMBEDDING_MODEL:
-        instruction = (
-            f"task: search result | text: {text}"
-            if task_type == "RETRIEVAL_DOCUMENT"
-            else f"task: search result | query: {text}"
+def embed_batch(texts, api_key, query=False):
+    model = "models/" + EMBEDDING_MODEL
+    url = f"https://generativelanguage.googleapis.com/v1beta/{model}:batchEmbedContents"
+    requests = []
+    for text in texts:
+        prompt = f"task: search result | query: {text}" if query else f"title: none | text: {text}"
+        requests.append(
+            {
+                "model": model,
+                "content": {"parts": [{"text": prompt}]},
+                "outputDimensionality": EMBEDDING_DIMENSIONS,
+            }
         )
-        response = client.models.embed_content(
-            model=EMBEDDING_MODEL,
-            contents=instruction,
-            config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIMENSIONS),
-        )
-    else:
-        response = client.models.embed_content(
-            model=EMBEDDING_MODEL,
-            contents=text,
-            config=types.EmbedContentConfig(
-                output_dimensionality=EMBEDDING_DIMENSIONS,
-                task_type=task_type,
-            ),
-        )
-    if not response.embeddings or not response.embeddings[0].values:
-        raise RuntimeError("The embedding service returned no vector.")
-    vector = list(response.embeddings[0].values)
-    if len(vector) != EMBEDDING_DIMENSIONS:
-        raise RuntimeError(f"Expected {EMBEDDING_DIMENSIONS} embedding dimensions.")
-    return vector
+    response = post(
+        url, {"x-goog-api-key": api_key}, {"requests": requests}, seconds=25, max_bytes=2_200_000
+    )
+    try:
+        vectors = [row["values"] for row in response["embeddings"]]
+        if len(vectors) != len(texts):
+            raise ValueError
+        for vector in vectors:
+            if (
+                len(vector) != EMBEDDING_DIMENSIONS
+                or not all(math.isfinite(x) and abs(x) <= 1e6 for x in vector)
+                or not any(vector)
+            ):
+                raise ValueError
+        return vectors
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise Unavailable("Invalid embedding response.") from None
 
 
-def cosine_similarity(left: list[float], right: list[float]) -> float:
+def embed_text(text, api_key, task_type):
+    return embed_batch([text], api_key, task_type == "RETRIEVAL_QUERY")[0]
+
+
+def cosine_similarity(left, right):
     numerator = sum(a * b for a, b in zip(left, right, strict=True))
-    left_norm = math.sqrt(sum(value * value for value in left))
-    right_norm = math.sqrt(sum(value * value for value in right))
-    if not left_norm or not right_norm:
-        return 0.0
-    return numerator / (left_norm * right_norm)
+    norm = math.sqrt(sum(v * v for v in left) * sum(v * v for v in right))
+    return float(numerator / norm) if norm else 0.0
 
 
 def index_document(
-    session: Session,
-    *,
-    title: str,
-    content: str,
-    source: str | None,
-    api_key: str,
-    created_at: str,
-) -> KnowledgeDocument:
+    session: Session, *, title, content, source, api_key=None, created_at=None, workspace="default"
+):
     chunks = split_text(content)
     if not chunks:
         raise ValueError("Document content must not be empty.")
-    vectors = [embed_text(chunk, api_key, "RETRIEVAL_DOCUMENT") for chunk in chunks]
-    document = KnowledgeDocument(title=title, source=source, created_at=created_at)
+    vectors = [None] * len(chunks)
+    if api_key:
+        if len(chunks) > 100:
+            raise ValueError(
+                "Split this document into smaller parts for semantic indexing (100 chunks per document)."
+            )
+        vectors = (
+            [embed_text(chunks[0], api_key, "RETRIEVAL_DOCUMENT")]
+            if len(chunks) == 1
+            else embed_batch(chunks, api_key)
+        )
+    document = KnowledgeDocument(
+        title=title,
+        source=source,
+        workspace=workspace,
+        embedding_model=EMBEDDING_MODEL if api_key else None,
+        created_at=created_at or datetime.now(UTC).isoformat(),
+    )
     document.chunks = [
-        KnowledgeChunk(chunk_index=index, content=chunk, embedding=vectors[index])
-        for index, chunk in enumerate(chunks)
+        KnowledgeChunk(chunk_index=i, content=chunk, embedding=vectors[i])
+        for i, chunk in enumerate(chunks)
     ]
     session.add(document)
-    session.commit()
-    session.refresh(document)
+    session.flush()
     return document
 
 
-def search_knowledge(
-    session: Session, query: str, *, api_key: str, limit: int = 3
-) -> list[dict]:
+STOP = set(
+    "the this that and are was for you our with can will have has how what when does would could from follow still interested interest conversation ask they restart about next step their them your she his her who".split()
+)
+
+
+def terms(text):
+    return set(re.findall(r"\w{3,}", text.casefold())) - STOP
+
+
+def search_knowledge(session: Session, query: str, *, api_key=None, limit=3, workspace="default"):
     if not query.strip():
         return []
-    if not session.scalar(select(KnowledgeChunk.id).limit(1)):
-        return []
-    query_vector = embed_text(query, api_key, "RETRIEVAL_QUERY")
-    if session.get_bind().dialect.name == "postgresql":
-        distance = KnowledgeChunk.embedding.cosine_distance(query_vector)
-        rows = session.scalars(
-            select(KnowledgeChunk)
-            .where(KnowledgeChunk.embedding.is_not(None))
-            .order_by(distance)
-            .limit(limit)
-        ).all()
-        scored = [
-            {"chunk": row, "score": cosine_similarity(row.embedding, query_vector)}
-            for row in rows
-        ]
-    else:
-        rows = session.scalars(
-            select(KnowledgeChunk).where(KnowledgeChunk.embedding.is_not(None))
-        ).all()
-        scored = [
-            {"chunk": row, "score": cosine_similarity(row.embedding, query_vector)}
-            for row in rows
-        ]
-        scored.sort(key=lambda item: item["score"], reverse=True)
-        scored = scored[:limit]
-    results = []
-    for item in scored:
-        chunk = item["chunk"]
-        document = session.get(KnowledgeDocument, chunk.document_id)
-        results.append(
-            {
-                "document_id": chunk.document_id,
-                "title": document.title if document else "Unknown document",
-                "source": document.source if document else None,
-                "content": chunk.content,
-                "score": round(item["score"], 4),
+    doc, chunk = KnowledgeDocument, KnowledgeChunk
+    base = (
+        select(chunk.id, chunk.document_id, chunk.content, doc.title, doc.source)
+        .join(doc)
+        .where(doc.workspace == workspace)
+    )
+    tokens = terms(query)
+    found = {}
+
+    def add(row, score, method):
+        if score > 0 and score > found.get(row.id, {}).get("score", 0):
+            found[row.id] = {
+                "document_id": row.document_id,
+                "chunk_id": row.id,
+                "title": row.title,
+                "source": row.source,
+                "content": row.content,
+                "score": round(float(score), 4),
+                "method": method,
             }
-        )
-    return results
+
+    def keyword_candidates():
+        for row in session.execute(base.execution_options(yield_per=200)):
+            common = tokens & terms(row.title + " " + row.content)
+            if common:
+                yield len(common) / len(tokens), -row.id, row
+
+    if tokens:
+        for score, _, row in nlargest(limit, keyword_candidates()):
+            add(row, score, "keyword")
+    if api_key:
+        semantic = base.where(doc.embedding_model == EMBEDDING_MODEL, chunk.embedding.is_not(None))
+        if session.execute(semantic.limit(1)).first():
+            vector = embed_text(query[:4000], api_key, "RETRIEVAL_QUERY")
+            if session.get_bind().dialect.name == "postgresql":
+                distance = chunk.embedding.cosine_distance(vector)
+                for row in session.execute(
+                    semantic.add_columns(distance.label("distance")).order_by(distance).limit(limit)
+                ):
+                    add(row, 1 - row.distance, "cosine")
+            else:
+                rows = session.execute(
+                    semantic.add_columns(chunk.embedding).execution_options(yield_per=50)
+                )
+                candidates = (
+                    (cosine_similarity(row.embedding, vector), -row.id, row) for row in rows
+                )
+                for score, _, row in nlargest(limit, candidates):
+                    add(row, score, "cosine")
+    return sorted(found.values(), key=lambda r: (-r["score"], r["chunk_id"]))[:limit]

@@ -8,6 +8,7 @@ from app.database import Base
 
 class Lead(Base):
     __tablename__ = "leads"
+    workspace: Mapped[str] = mapped_column(String(64), default="default", index=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -30,6 +31,10 @@ class Lead(Base):
 
 class Draft(Base):
     __tablename__ = "drafts"
+    provider: Mapped[str] = mapped_column(String(32), default="gemini")
+    model: Mapped[str] = mapped_column(String(160), default="")
+    knowledge_sources: Mapped[list] = mapped_column(JSON, default=list)
+    attempts: Mapped[list] = mapped_column(JSON, default=list)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     lead_id: Mapped[int] = mapped_column(
@@ -44,6 +49,8 @@ class Draft(Base):
 
 class KnowledgeDocument(Base):
     __tablename__ = "knowledge_documents"
+    workspace: Mapped[str] = mapped_column(String(64), default="default", index=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(160))
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(240), nullable=False)
@@ -67,3 +74,20 @@ class KnowledgeChunk(Base):
         VECTOR(768).with_variant(JSON(), "sqlite")
     )
     document: Mapped[KnowledgeDocument] = relationship(back_populates="chunks")
+
+
+class Credential(Base):
+    __tablename__ = "credentials"
+    workspace: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), primary_key=True)
+    ciphertext: Mapped[str] = mapped_column(Text)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace: Mapped[str] = mapped_column(String(64), index=True)
+    actor: Mapped[str] = mapped_column(String(32))
+    action: Mapped[str] = mapped_column(String(64))
+    resource_id: Mapped[int | None]
+    created_at: Mapped[str] = mapped_column(String(64))

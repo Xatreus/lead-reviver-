@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lead-reviver"
-version = "0.2.0"
+version = "1.0.0"
 description = "AI-assisted lead follow-up workspace with retrieval-augmented generation"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -12,7 +12,8 @@ dependencies = [
   "fastapi>=0.115,<1.0",
   "uvicorn[standard]>=0.30,<1.0",
   "pydantic[email]>=2.9,<3.0",
-  "google-genai>=2.3.0,<3.0",
+  "httpx>=0.28,<1",
+  "cryptography>=46,<52",
   "python-dotenv>=1.0,<2.0",
   "python-multipart>=0.0.12,<1.0",
   "SQLAlchemy>=2.0,<3.0",
@@ -22,10 +23,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3,<9.0", "httpx>=0.28,<1.0", "ruff>=0.9,<1.0"]
+dev = ["pytest>=8.3,<9.0", "httpx2>=2,<3", "ruff>=0.9,<1.0"]
+
+[tool.setuptools.package-data]
+app = ["static/*"]
 
 [tool.setuptools.packages.find]
-include = ["app*"]
+include = ["app*", "migrations*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

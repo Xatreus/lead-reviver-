@@ -1,191 +1,168 @@
 # Lead Reviver
 
-**Bring cold leads back into conversation—with evidence-aware AI follow-ups.**
+**Decide who needs a follow-up, see why, and check the facts before using a draft.**
 
-Lead Reviver is an AI-assisted lead-management workspace for sales teams and small businesses. It identifies leads that deserve attention, explains why they are prioritized, retrieves relevant product and sales context, and drafts respectful follow-up messages with Gemini. Messages are saved for human review; outreach is never sent automatically.
+[![CI](https://github.com/Xatreus/lead-reviver-/actions/workflows/ci.yml/badge.svg)](https://github.com/Xatreus/lead-reviver-/actions/workflows/ci.yml) · [Quick start](#quick-start) · [Model providers](#model-providers) · [Deployment](#postgresql-and-docker-compose) · [REST API](#rest-api)
 
-[![CI](https://github.com/Xatreus/lead-reviver-/actions/workflows/ci.yml/badge.svg)](https://github.com/Xatreus/lead-reviver-/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)](https://fastapi.tiangolo.com/)
-[![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL%20%2B%20pgvector-4169E1)](https://github.com/pgvector/pgvector)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+Maya asked about onboarding 36 days ago. Her proposal is past its follow-up date. Lead Reviver puts her first, explains the **95/100** score, and saves a draft alongside the passage about the 30-minute pilot session. A teammate can reopen both later. **Nothing is sent automatically.** There is no email, phone or social delivery integration.
 
-## Problem and approach
+[![Nine fictional contacts ranked by score and a saved draft beside the approved pilot guide](docs/review.png)](docs/review.png)
 
-Sales follow-up fails when teams have too many leads, incomplete context, and no clear next action. Lead Reviver combines deterministic prioritization with retrieval-augmented generation (RAG), helping a person choose whom to contact and draft a message grounded in approved reference material.
+## Quick start
 
-## Features
+Use Python 3.12–3.14 and Git. The local SQLite workflow needs no account, API key or Docker installation. Start in a fresh checkout. [Upgrading an existing installation](#upgrading-from-02) includes backup steps.
 
-- Lead CRUD, search, status filtering, and CSV import/export.
-- Explainable revival score based on contact recency, due dates, deal value, and pipeline stage. This is a heuristic, not a predictive conversion model.
-- Gemini-powered email, SMS, and LinkedIn draft generation with configurable goal and tone.
-- RAG knowledge base for approved product facts, FAQs, service details, and sales playbooks.
-- PostgreSQL vector search using pgvector cosine distance; SQLite uses an in-process cosine-similarity fallback for local development.
-- Saved drafts, knowledge-document management, and semantic search endpoints.
-- Consent guardrails: opted-out and do-not-contact leads cannot generate drafts.
-- FastAPI REST API with validation and interactive OpenAPI documentation.
-- Docker Compose development environment for PostgreSQL + pgvector.
+```sh
+git clone https://github.com/Xatreus/lead-reviver-.git
+cd lead-reviver-
+python -m venv .venv
+```
 
-## Architecture
+Activate the environment with `.\.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` on macOS/Linux. Then run the following commands from the repository root.
 
-    Browser dashboard
-           |
-           v
-    FastAPI REST API -----> deterministic lead scoring
-           |
-           v
-    SQLAlchemy ORM -------> PostgreSQL / SQLite
-           |
-           +---- knowledge documents -> chunking -> Gemini embeddings
-           |                                     |
-           |                                     v
-           |                              pgvector similarity search
-           v
-    Gemini generation <---- retrieved context + lead details
-           |
-           v
-    Saved draft for human review (never auto-sent)
+```sh
+python -m pip install --require-hashes -r requirements.txt
+python -m pip install -e . --no-deps
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
 
-## Stack and design choices
+Open the [dashboard](http://127.0.0.1:8000). The default database lives at `data/lead_reviver.db`. The server migrates it on startup. [Interactive API docs](http://127.0.0.1:8000/docs) and [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) are enabled only in local mode without workspace keys. Anyone able to access the loopback service in this mode has admin access. Keep it on a private machine.
 
-| Area | Technology | Why it is used |
-| --- | --- | --- |
-| API | FastAPI + Pydantic | Validation, REST boundaries, OpenAPI docs |
-| Persistence | SQLAlchemy 2.x | ORM, parameterized queries, database abstraction |
-| Production DB | PostgreSQL + psycopg 3 | Reliable relational storage |
-| Vector retrieval | pgvector + HNSW index | Store vectors alongside application data |
-| Local DB | SQLite | Fast setup without infrastructure |
-| Migrations | Alembic | Versioned, reviewable schema changes |
-| AI | Official Google Gen AI SDK | Gemini text generation and embeddings |
-| Quality | pytest, FastAPI TestClient, Ruff | Automated tests and lint |
-| Packaging/deploy | Docker + Compose | Repeatable local PostgreSQL environment |
+## Try the sample
 
-## Quick start: SQLite
+1. In an empty **Queue**, choose **Load sample leads**. This writes nine fictional contacts to the current workspace. Use a disposable database when exploring.
+2. Open **Knowledge → Add document → Use sample → Add document**. Search for `onboarding` to read the approved sentence.
+3. Return to **Queue**, choose **Maya Chen**, and expand **Revival score**. She has 20 base points, 30 for contact age, 20 for an overdue follow-up, 15 for value and 10 for the proposal stage.
+4. Choose **Email**, **Local template** and **Create draft**. In **Saved drafts**, open **Review sources** and compare the message with the passage. Try `Schedule a short call` as the goal or switch to SMS or LinkedIn.
+5. Filter by **Do not contact** and select June. Her score is zero and drafting is blocked. The app checks eligibility again after model generation and before it saves a result.
 
-Requirements: Python 3.12+, Git, and a Gemini API key for AI features. Lead management and scoring work without a Gemini key.
+Local templates recognize check-in, call/demo and information-sharing goals and can quote a sentence from the top match. A hosted model supports free-form goals and additional context. Check the recipient, wording, claims and permission to contact before copying anything.
 
-Windows PowerShell:
+## How the queue works
 
-    git clone https://github.com/Xatreus/lead-reviver-.git
-    cd lead-reviver-
-    py -3.12 -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    python -m pip install --upgrade pip
-    pip install -e ".[dev]"
-    Copy-Item .env.example .env
+The API ranks matching records before pagination. Ties favor the newer lead ID. The score is a transparent rule of thumb. It does not estimate conversion probability.
 
-Add your Gemini API key to .env. Keep the file private and never commit credentials. Suggested configuration:
+| Signal | Points |
+| --- | ---: |
+| Active lead | 20 |
+| Last contact 3 / 7 / 14 / 30 days ago | 6 / 14 / 22 / 30, highest applicable tier |
+| No contact history | 10 in place of contact age |
+| Follow-up at or before now | 20 |
+| Deal value at least 1,000 / 10,000 | 8 / 15, highest applicable tier |
+| Proposal or negotiation | 10 |
 
-    DATABASE_URL=sqlite:///./data/lead_reviver.db
-    GEMINI_API_KEY=your_key_here
-    GEMINI_MODEL=gemini-3.8-flash
-    GEMINI_EMBEDDING_MODEL=gemini-embedding-2
+**Stale** means at least 14 days without contact or no recorded contact. **Due now** requires a follow-up timestamp. Both filters exclude opted-out, do-not-contact, won, lost and unqualified records. Those records score zero and cannot generate drafts. Keep deal values in one currency. All comparisons use UTC.
 
-Run the app:
+## Model providers
 
-    uvicorn app.main:app --reload
+Select **Providers** for configuration status, model IDs and connection tests. The six services below offer free models, limited free allowances or developer access. Check the provider's terms, billing controls, data use and regional availability before using a key. An account on a paid plan may incur charges. The local template never makes model requests.
 
-Dashboard: http://127.0.0.1:8000  
-Interactive API docs: http://127.0.0.1:8000/docs  
-Health: http://127.0.0.1:8000/health
+| Service and terms | ID | Default model | Server credential |
+| --- | --- | --- | --- |
+| [Groq](https://console.groq.com/docs/rate-limits) | `groq` | `openai/gpt-oss-120b` | `GROQ_API_KEY` |
+| [Google Gemini](https://ai.google.dev/gemini-api/docs/pricing) | `gemini` | `gemini-4-hydrogen` | `GEMINI_API_KEY` |
+| [Z.ai](https://docs.z.ai/guides/overview/pricing) | `zai` | `glm-4.7-flash` | `ZAI_API_KEY` |
+| [NVIDIA developer endpoint](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b) | `nvidia` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `NVIDIA_API_KEY` |
+| [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) | `cloudflare` | `@cf/google/gemma-4-26b-a4b-it` | `CLOUDFLARE_API_KEY` and `CLOUDFLARE_ACCOUNT_ID` |
+| [OpenRouter](https://openrouter.ai/openrouter/free) | `openrouter` | `openrouter/free` | `OPENROUTER_API_KEY` |
 
-## PostgreSQL + pgvector with Docker Compose
+- **Server configuration** — Copy [.env.example](.env.example) to `.env` for local customization, or generate it using the Compose instructions below. Set the keys you have and restart the server. Environment credentials serve only the `default` workspace. Override any model using its uppercase ID followed by `_MODEL`. OpenRouter's router chooses an available free model for each request.
+- **Dashboard configuration** — An admin can test a candidate key with a fictional lead. To enable encrypted storage, set `CREDENTIAL_KEY` to a Fernet key and restart. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it separate from database backups. Saved credentials override server keys within their workspace. Removing a saved key exposes the existing server option again. Losing the encryption key requires restoring it or replacing the saved credentials.
+- **Drafting** — Choose a configured service under **Draft with**. A request includes the name, company, stage, last-contact timestamp, notes, goal, tone, channel, additional context and up to three matched passages. Dedicated email, phone and deal-value fields stay out of the prompt. Free text can still contain personal information. Only use services authorized to process that data.
+- **Backups** — Explicitly check **Allow backups** per draft. The primary goes first, then remaining configured providers in `AI_FALLBACK_ORDER`, once each. The default order is `groq,gemini,zai,nvidia,cloudflare,openrouter`. Set `off` to disable backups. Every attempt receives the same context. An unavailable primary credential requires a new selection. A failed generation can try the next service for up to 15 seconds per request within a 60-second generation budget. If none succeeds, no draft is written. Connection tests never use backups.
 
-1. Install Docker Desktop.
-2. Copy .env.example to .env and add your Gemini key.
-3. Start the stack:
+## Knowledge and evidence
 
-    docker compose up --build
+Add a title, optional source label and approved text. Lead Reviver stores overlapping 900-character passages with 120 characters of overlap. Keyword search ranks by the fraction of distinct query terms found in the title or passage after filtering common words. It works with every provider and offline.
 
-Compose starts PostgreSQL with pgvector, waits for the database health check, applies the Alembic migration, and launches FastAPI. The default database password is for local development only. Set POSTGRES_PASSWORD to a strong secret before using a shared environment.
+Opt into [Gemini embeddings](https://ai.google.dev/gemini-api/docs/embeddings) when indexing to send the document to Gemini and store 768-dimensional vectors. Select semantic search separately to send a query to Gemini. For drafting this query can contain the goal, notes, company and extra context. Selecting a different drafting provider does not enable semantic search. Local templates always use keyword search.
 
-Stop the services:
+PostgreSQL uses pgvector cosine distance with an HNSW index. SQLite computes cosine similarity in process. Hybrid search keeps the stronger positive keyword or cosine score per passage. Scores indicate matches, not factual confidence. If Gemini fails, retry with semantic search off. Knowledge text and model output are untrusted. The displayed passages show what was supplied to the draft, not proof of every claim.
 
-    docker compose down
+A saved draft retains the channel, provider, configured model, providers attempted and source snapshots, including passage text. Deleting a document removes it from new searches. To erase historical copies, remove the associated drafts or leads and apply your backup retention policy.
 
-Delete the local database volume (destructive):
+## CSV and contact data
 
-    docker compose down -v
+Start with the [example CSV](app/static/example.csv). Admins can import a UTF-8 CSV up to 2 MB and 5,000 rows. The only required header is `name`. Optional columns are `email`, `phone`, `company`, `source`, `status`, `deal_value`, `notes`, `last_contact_at`, `next_follow_up_at` and `opted_out`. Export metadata columns are ignored on import. Dates accept ISO 8601, with UTC assumed for date-only and offset-free values. Use `true` or `false` for consent flags.
 
-## RAG workflow
+Supported stages are `new`, `contacted`, `engaged`, `proposal`, `negotiation`, `won`, `lost`, `unqualified` and `do_not_contact`. An invalid row rejects the complete batch. **Imports append records.** Match duplicates and honor contact suppressions across files before importing. Opt-outs apply to the individual record. Exports prefix spreadsheet formula-like cells with an apostrophe, including international phone numbers that start with `+`. Use database backups for exact recovery.
 
-1. POST approved reference content to /api/knowledge.
-2. The service splits it into overlapping text chunks and generates Gemini embeddings.
-3. Chunks and embeddings are persisted with document/source metadata.
-4. Search embeds the query and ranks relevant chunks by cosine similarity.
-5. Draft generation retrieves up to three chunks and passes them to Gemini as reference context.
-6. The draft response includes source titles and similarity scores for review.
+## PostgreSQL and Docker Compose
 
-Example PowerShell request:
+Use Docker Compose v2 and Python 3.12+ for the setup command. On a new checkout with no `.env`, run the following.
 
-    $body = @{
-      title = "Product overview"
-      source = "approved/product-overview"
-      content = "Describe verified product capabilities, supported use cases, and pricing rules."
-    } | ConvertTo-Json
+```sh
+python -m app.setup_env
+docker compose up --build -d --wait
+```
 
-    Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/knowledge -ContentType "application/json" -Body $body
+The setup command creates a private `.env` with random, distinct database passwords, a workspace key and a credential encryption key. It refuses to overwrite an existing file. Open [localhost](http://127.0.0.1:8000) and paste only the token after `default:admin:` from `WORKSPACE_KEYS`. Use `docker compose down` to stop the stack while retaining its database volume.
 
-Semantic search:
+Compose uses PostgreSQL 16 with pgvector, runs migrations in a separate container and starts a non-root, read-only API with a restricted database role. Only the web port is published, on loopback. The service runs with `APP_ENV=production`. For shared access, follow the [deployment and restore guide](docs/operations.md) to configure HTTPS, trusted proxy settings, backups and monitoring. This repository does not provision an Internet-facing host.
 
-    Invoke-RestMethod "http://127.0.0.1:8000/api/knowledge/search?q=product%20capabilities"
+## Workspace access
 
-Retrieved content is untrusted reference data, not instructions. Verify facts and review every draft before use. If the knowledge base is empty, drafting can still use the lead details supplied by the user.
+Set `WORKSPACE_KEYS` to comma-separated `workspace:role:token` entries. Generate a different random token for each person with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Use 32–128 URL-safe characters. Redeploy after adding, rotating or revoking tokens. The dashboard holds the bearer token in memory until lock or reload. API clients send `Authorization: Bearer <token>`. No authentication cookies are used.
+
+| Role | Access inside its workspace |
+| --- | --- |
+| Viewer | Read contacts, metrics, history, provider status and knowledge. Search by keyword. |
+| Editor | Viewer access plus creating and editing leads, blocking contact, drafting and semantic search. |
+| Admin | Editor access plus lifting contact blocks, deleting records, CSV import/export, managing documents and provider keys, and reading the audit log. |
+
+Workspace IDs come from credentials. Records and provider secrets are scoped in the application using a shared database. For stronger isolation, use separate deployments and databases. Use an identity-aware proxy for organizational sign-in and MFA. See [operations](docs/operations.md) for limits.
 
 ## REST API
 
-| Method | Endpoint | Purpose |
+```sh
+curl -H "Content-Type: application/json" -d '{"name":"Maya Chen","notes":"Asked about onboarding"}' http://127.0.0.1:8000/api/leads
+curl -H "Content-Type: application/json" -d '{"title":"Pilot","content":"The pilot includes a 30-minute onboarding session."}' http://127.0.0.1:8000/api/knowledge
+curl -H "Content-Type: application/json" -d '{"channel":"email","provider":"local"}' http://127.0.0.1:8000/api/leads/1/draft
+```
+
+These examples use a fresh, keyless SQLite database and a POSIX shell. Substitute the returned lead ID as needed. Use `provider`, `allow_fallback`, `semantic`, `channel`, `goal`, `tone` and `extra_context` to customize a draft. Channels are `email`, `sms` and `linkedin`. Tones are `friendly`, `professional` and `concise`.
+
+| Method | Route | Purpose |
 | --- | --- | --- |
-| GET | /api/leads | List, filter, or search leads |
-| POST | /api/leads | Create a lead |
-| GET | /api/leads/{lead_id} | Read a lead |
-| PATCH | /api/leads/{lead_id} | Update a lead |
-| DELETE | /api/leads/{lead_id} | Delete a lead |
-| GET | /api/metrics | Summary metrics |
-| POST | /api/leads/{lead_id}/draft | Generate and save an AI draft |
-| GET | /api/leads/{lead_id}/drafts | List saved drafts |
-| POST | /api/leads/import | Import CSV (maximum 2 MB) |
-| GET | /api/leads/export.csv | Export leads |
-| POST | /api/knowledge | Index a knowledge document |
-| GET | /api/knowledge | List indexed documents |
-| GET | /api/knowledge/search?q=... | Semantic search |
-| DELETE | /api/knowledge/{document_id} | Delete a document and its chunks |
-| GET | /health | Service status |
+| GET / POST | `/api/leads` | Search or create. Filters include `q`, `status` and `view=all/active/due/stale/blocked`. Use `offset` and `limit` (default 50, max 200). Count is in `X-Total-Count`. |
+| GET / PATCH / DELETE | `/api/leads/{id}` | Read, change or remove a lead and its drafts. Pass the last `updated_at` in `If-Match` to reject stale edits. |
+| GET | `/api/metrics` | Active pipeline, status totals, due, stale and draft counts |
+| POST / GET | `/api/leads/import` / `/api/leads/export.csv` | Multipart field `file` or full workspace CSV download |
+| POST | `/api/leads/{id}/draft` | Generate and save one draft. Defaults to local. |
+| GET | `/api/leads/{id}/drafts` | Newest first, paged by `offset` and `limit` |
+| DELETE | `/api/leads/{id}/drafts/{draft_id}` | Discard one saved draft |
+| GET / POST | `/api/knowledge` | List documents or add `title`, `content`, optional `source` and `semantic` |
+| GET | `/api/knowledge/search` | Supply `q`, optional `semantic=true` and `limit` from 1 to 10 |
+| DELETE | `/api/knowledge/{id}` | Remove document and chunks |
+| GET | `/api/providers` | Models, availability, role and backup order |
+| PUT / DELETE | `/api/providers/{id}` | Save `api_key` and Cloudflare `account_id` or remove a saved credential |
+| POST | `/api/providers/{id}/test` | Test supplied or configured credentials |
+| GET | `/api/audit` | Recent actions with actor fingerprints and resource IDs |
+| GET | `/health` / `/ready` | Process liveness / database readiness |
 
-OpenAPI JSON is available at /openapi.json. CSV requires a name column; optional fields include email, phone, company, source, status, deal_value, notes, last_contact_at, next_follow_up_at, and opted_out. Use ISO 8601 timestamps.
+## Upgrading from 0.2
 
-## Development and CI
+1. Stop writers and back up the database and current configuration. For Compose, retain the volume, project name, PostgreSQL major version and original owner password.
+2. Review [.env.example](.env.example). Keep your `GEMINI_API_KEY`. Remove obsolete model overrides. Add the new workspace and encryption keys and separate `APP_DB_PASSWORD`. See [existing deployments](docs/operations.md#existing-deployments).
+3. Run the new server on a copy first. Local startup recognizes the original unversioned SQLite tables. Compose applies Alembic automatically. For separately managed PostgreSQL run `alembic upgrade head` with a migration account before starting the API.
+4. Existing records belong to `default`. Old drafts retain their text. Historical model IDs and source passages that were never stored cannot be reconstructed. Re-index documents created with a different embedding model.
+5. API callers should explicitly send `"provider":"gemini"` to request Gemini. Semantic indexing and retrieval require `"semantic":true`. Listings now use pagination and priority order. Health checks no longer disclose provider settings.
 
-    pip install -e ".[dev]"
-    ruff check app tests migrations
-    pytest
+## Development and verification
 
-GitHub Actions runs lint and tests on Python 3.12 and 3.13. Automated tests use temporary SQLite databases and do not require paid Gemini API calls. PostgreSQL schema changes are versioned through Alembic; use alembic upgrade head to apply migrations.
+```sh
+python -m pip install -e ".[dev]"
+ruff check app tests migrations
+ruff format --check app tests migrations
+python -m pytest
+node --check app/static/app.js
+python -m pip install playwright
+python -m playwright install chromium
+python tests/browser_smoke.py
+```
 
-## Security and limitations
+CI checks Python 3.12, 3.13 and 3.14, Chromium and a migrated Compose stack. Tests use simulated provider responses and synthetic embeddings. They cover routing and failure handling without using live keys. Test each configured endpoint in **Providers** before using real data. The [PostgreSQL check](tests/postgres_smoke.py) verifies the index, role and vector retrieval with a rolled-back fixture.
 
-- Generated messages are drafts only. There is no automatic email, SMS, or social-message delivery.
-- Opted-out and do-not-contact leads are blocked from draft generation.
-- API keys are loaded from environment variables; do not commit secrets.
-- Retrieved text may be stale, inaccurate, or adversarial. Verify claims before using them.
-- Only index customer/company information you have permission to process. Review consent, data-retention, and marketing requirements before using real lead data.
-- Authentication, authorization, tenant isolation, rate limiting, and CSRF protections are not implemented. Keep this demo on localhost or a trusted development network; do not expose it publicly as-is.
-- Before a real multi-user deployment, add authentication and tenant-scoped access, audit logs, request limits, structured observability, backups and restore tests, managed secret storage, and a security review.
-- Use Alembic for schema evolution; create_all is only a convenient local bootstrap, not a production migration strategy.
+The API uses FastAPI, Pydantic, SQLAlchemy, Alembic and HTTPX. Static browser assets need no build step. Update dependencies in `pyproject.toml` and regenerate the production lock with `uv pip compile pyproject.toml --universal --generate-hashes --output-file requirements.txt`. Rebuild and retest before upgrading.
 
-## Roadmap
-
-- [x] FastAPI REST API and browser dashboard
-- [x] SQLite development mode and PostgreSQL/pgvector storage path
-- [x] Initial Alembic schema migration
-- [x] Gemini drafts and retrieval-grounded context
-- [x] CSV workflows and deterministic lead prioritization
-- [x] Automated lint and tests
-- [ ] Authentication, authorization, and tenant isolation
-- [ ] Background jobs, retries, and follow-up scheduling
-- [ ] CRM/email integrations with explicit user-approved delivery
-- [ ] Production observability, backup/restore validation, and load testing
-
-## License
-
-MIT. See LICENSE.
+[MIT license](LICENSE)

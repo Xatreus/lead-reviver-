@@ -48,9 +48,7 @@ def test_sqlite_rag_indexes_and_retrieves_without_external_api(tmp_path, monkeyp
         )
         assert document.id is not None
 
-        results = search_knowledge(
-            session, "sales follow-up", api_key="test-key", limit=3
-        )
+        results = search_knowledge(session, "sales follow-up", api_key="test-key", limit=3)
 
     assert len(results) == 1
     assert results[0]["title"] == "Approved sales playbook"

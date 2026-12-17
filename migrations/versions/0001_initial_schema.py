@@ -30,7 +30,9 @@ def upgrade():
     op.create_table(
         "drafts",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("lead_id", sa.Integer(), sa.ForeignKey("leads.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "lead_id", sa.Integer(), sa.ForeignKey("leads.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("channel", sa.String(24), nullable=False),
         sa.Column("subject", sa.String(500), nullable=False, server_default=""),
         sa.Column("body", sa.Text(), nullable=False),
@@ -47,20 +49,27 @@ def upgrade():
     op.create_table(
         "knowledge_chunks",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("document_id", sa.Integer(), sa.ForeignKey("knowledge_documents.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "document_id",
+            sa.Integer(),
+            sa.ForeignKey("knowledge_documents.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("chunk_index", sa.Integer(), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
-        sa.Column("embedding", VECTOR(768)),
+        sa.Column("embedding", VECTOR(768).with_variant(sa.JSON(), "sqlite")),
     )
     op.create_index("ix_knowledge_chunks_document_id", "knowledge_chunks", ["document_id"])
-    op.execute(
-        "CREATE INDEX ix_knowledge_chunks_embedding_hnsw "
-        "ON knowledge_chunks USING hnsw (embedding vector_cosine_ops)"
-    )
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute(
+            "CREATE INDEX ix_knowledge_chunks_embedding_hnsw "
+            "ON knowledge_chunks USING hnsw (embedding vector_cosine_ops)"
+        )
 
 
 def downgrade():
-    op.drop_index("ix_knowledge_chunks_embedding_hnsw", table_name="knowledge_chunks")
+    if op.get_bind().dialect.name == "postgresql":
+        op.drop_index("ix_knowledge_chunks_embedding_hnsw", table_name="knowledge_chunks")
     op.drop_index("ix_knowledge_chunks_document_id", table_name="knowledge_chunks")
     op.drop_table("knowledge_chunks")
     op.drop_table("knowledge_documents")

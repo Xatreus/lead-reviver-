@@ -1,44 +1,27 @@
-import os
-from logging.config import fileConfig
-
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from dotenv import load_dotenv
 
 from app import models  # noqa: F401
-from app.database import Base
+from app.database import Base, engine_for_url, get_database_url
 
+load_dotenv()
 config = context.config
-if config.config_file_name:
-    fileConfig(config.config_file_name)
-database_url = os.getenv("DATABASE_URL")
-if database_url:
-    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
-target_metadata = Base.metadata
 
 
-def run_migrations_offline():
-    url = config.get_main_option("sqlalchemy.url")
-    context.configure(url=url, target_metadata=target_metadata, literal_binds=True, dialect_opts={"paramstyle": "named"})
+def run(connection):
+    context.configure(connection=connection, target_metadata=Base.metadata)
     with context.begin_transaction():
+        if connection.dialect.name == "postgresql":
+            connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
         context.run_migrations()
 
 
-def run_migrations_online():
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
-    with connectable.connect() as connection:
-        if connection.dialect.name == "postgresql":
-            connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
-            connection.commit()
-        context.configure(connection=connection, target_metadata=target_metadata)
-        with context.begin_transaction():
-            context.run_migrations()
-
-
 if context.is_offline_mode():
-    run_migrations_offline()
+    context.configure(url=get_database_url(), target_metadata=Base.metadata, literal_binds=True)
+    with context.begin_transaction():
+        context.run_migrations()
+elif "connection" in config.attributes:
+    run(config.attributes["connection"])
 else:
-    run_migrations_online()
+    with engine_for_url(get_database_url()).connect() as connection:
+        run(connection)
