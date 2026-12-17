@@ -23,6 +23,7 @@ def check(base, token):
         page.set_default_timeout(10000)
         click = page.click
         page.goto(base)
+        expect(page.locator("#error")).to_be_empty()
         page.fill("input[name=key]", token)
         click("dialog form button")
         click("#sample")

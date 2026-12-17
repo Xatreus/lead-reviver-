@@ -36,7 +36,7 @@ Open the [dashboard](http://127.0.0.1:8000). The default database lives at `data
 4. Choose **Email**, **Local template** and **Create draft**. In **Saved drafts**, open **Review sources** and compare the message with the passage. Try `Schedule a short call` as the goal or switch to SMS or LinkedIn.
 5. Filter by **Do not contact** and select June. Her score is zero and drafting is blocked. The app checks eligibility again after model generation and before it saves a result.
 
-Local templates recognize check-in, call/demo and information-sharing goals and can quote a sentence from the top match. A hosted model supports free-form goals and additional context. Check the recipient, wording, claims and permission to contact before copying anything.
+Local templates recognize check-in, call/demo and information-sharing goals and can quote a sentence from the top match. A hosted model supports free-form goals and additional context. When an AI email arrives with an empty or missing subject, the app supplies a neutral follow-up subject. SMS and LinkedIn drafts have no subject. Check the recipient, wording, claims and permission to contact before copying anything.
 
 ## How the queue works
 

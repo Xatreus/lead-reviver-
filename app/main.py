@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, func, insert, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -87,8 +87,13 @@ async def unavailable(request, exc):
 
 
 @app.get("/", include_in_schema=False)
-def home():
-    return FileResponse(STATIC / "index.html")
+def home(request: Request):
+    # Show the unlock form without first spending an authentication attempt.
+    _, keys, _ = request.app.state.policy
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    if keys:
+        html = html.replace("<body>", "<body data-key-required>", 1)
+    return HTMLResponse(html)
 
 
 @app.get("/health")

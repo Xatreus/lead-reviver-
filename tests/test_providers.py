@@ -161,3 +161,21 @@ def test_missing_credentials_and_offline_behavior(client, monkeypatch):
         "/api/providers/cloudflare/test", json={"api_key": "fake-secret", "account_id": "bad"}
     )
     assert result.status_code == 422 and "fake-secret" not in result.text
+
+
+@pytest.mark.parametrize("message", [{"body": "Hello"}, {"subject": "   ", "body": "Hello"}])
+def test_missing_email_subject_is_completed_before_saving(client, monkeypatch, message):
+    monkeypatch.setenv("GROQ_API_KEY", "fake-test-key")
+    intercept(
+        monkeypatch,
+        lambda req: httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps(message)}}]}
+        ),
+    )
+    client.post("/api/leads", json={"name": "Taylor", "company": "Maple Studio"})
+    result = client.post("/api/leads/1/draft", json={"channel": "email", "provider": "groq"})
+    assert result.status_code == 200
+    draft = result.json()
+    assert draft["subject"] == "Following up with Maple Studio"
+    assert draft["body"] == "Hello"
+    assert client.get("/api/leads/1/drafts").json()[0] == draft

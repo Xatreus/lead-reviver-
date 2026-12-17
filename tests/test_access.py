@@ -90,6 +90,8 @@ def test_workspace_isolation_roles_and_encrypted_storage(monkeypatch):
 def test_auth_limit(monkeypatch):
     monkeypatch.setenv("WORKSPACE_KEYS", "default:admin:" + "a" * 36)
     with TestClient(main.app, base_url="http://localhost") as c:
+        html = c.get("/").text
+        assert "data-key-required" in html and "a" * 36 not in html
         for _ in range(20):
             assert c.get("/api/leads").status_code == 401
         assert c.get("/api/leads").status_code == 429

@@ -699,4 +699,5 @@ for (const [id, step] of [
     offset = Math.max(0, offset + step * pageSize);
     await action(() => load())();
   };
-start().catch((e) => notify(e.message));
+if (document.body.hasAttribute("data-key-required")) login();
+else start().catch((e) => notify(e.message));
