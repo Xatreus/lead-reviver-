@@ -1,8 +1,17 @@
 # Lead Reviver
 
-**Decide who needs a follow-up, see why, and check the facts before using a draft.**
+Lead Reviver helps sales teams decide which conversations to reopen. Import leads from a CSV, see why each follow-up ranks where it does, and review an email, SMS or LinkedIn draft alongside the product guidance behind it.
 
-[![CI](https://github.com/Xatreus/lead-reviver-/actions/workflows/ci.yml/badge.svg)](https://github.com/Xatreus/lead-reviver-/actions/workflows/ci.yml) · [Quick start](#quick-start) · [Model providers](#model-providers) · [Deployment](#postgresql-and-docker-compose) · [REST API](#rest-api)
+[![CI](https://github.com/Xatreus/lead-reviver-/actions/workflows/ci.yml/badge.svg)](https://github.com/Xatreus/lead-reviver-/actions/workflows/ci.yml) · [Quick start](#quick-start) · [Unlock Docker](#unlock-your-workspace) · [Invite teammates](#give-a-teammate-access) · [Model providers](#model-providers) · [Deployment](#postgresql-and-docker-compose) · [REST API](#rest-api)
+
+| What you want to do | Where to start | What you need |
+| --- | --- | --- |
+| Try nine fictional leads on your computer | [Local SQLite setup](#quick-start), then [try the sample](#try-the-sample) | Python and Git. No keys required. |
+| Run your own Docker instance | [Docker Compose setup](#postgresql-and-docker-compose) | Docker, Python and the workspace key generated during setup |
+| Join an existing team | [Unlock your workspace](#unlock-your-workspace) | The team's server URL and your individual workspace key from its administrator |
+| Generate an AI draft | [Connect a provider](#model-providers) | One provider key. Local templates work without one. |
+
+### A sample follow-up
 
 Maya asked about onboarding 36 days ago. Her proposal is past its follow-up date. Lead Reviver puts her first, explains the **95/100** score, and saves a draft alongside the passage about the 30-minute pilot session. A teammate can reopen both later. **Nothing is sent automatically.** There is no email, phone or social delivery integration.
 
@@ -96,7 +105,15 @@ python -m app.setup_env
 docker compose up --build -d --wait
 ```
 
-The setup command creates a private `.env` with random, distinct database passwords, a workspace key and a credential encryption key. It refuses to overwrite an existing file. Open [localhost](http://127.0.0.1:8000) and paste only the token after `default:admin:` from `WORKSPACE_KEYS`. Use `docker compose down` to stop the stack while retaining its database volume.
+The setup command creates a private `.env` beside `docker-compose.yml` with random database passwords, a workspace key and a credential encryption key. Each installation gets its own secrets. Setup leaves existing files untouched. Use `docker compose down` to stop the stack while retaining its database volume.
+
+### Unlock your workspace
+
+1. Open [Lead Reviver](http://127.0.0.1:8000) on the Docker host. If you are joining a team, use the HTTPS address and individual key your administrator gave you.
+2. For your own new installation, open the repository's **`.env`** file in a text editor. Find `WORKSPACE_KEYS=default:admin:<your-token>`. Copy only the part after `default:admin:`, stopping at the first comma or end of line. The example file contains no working key.
+3. Paste that token into **Workspace key** and select **Unlock**. You can now use the queue and local templates. A provider API key goes under **Providers** and cannot unlock the dashboard.
+
+If you see the prompt again after a refresh, enter your token again. If a key fails, check that it belongs to this installation and that the server was recreated after any configuration changes. Keep the complete `.env` file private.
 
 Compose uses PostgreSQL 16 with pgvector, runs migrations in a separate container and starts a non-root, read-only API with a restricted database role. Only the web port is published, on loopback. The service runs with `APP_ENV=production`. For shared access, follow the [deployment and restore guide](docs/operations.md) to configure HTTPS, trusted proxy settings, backups and monitoring. This repository does not provision an Internet-facing host.
 
@@ -111,6 +128,14 @@ Set `WORKSPACE_KEYS` to comma-separated `workspace:role:token` entries. Generate
 | Admin | Editor access plus lifting contact blocks, deleting records, CSV import/export, managing documents and provider keys, and reading the audit log. |
 
 Workspace IDs come from credentials. Records and provider secrets are scoped in the application using a shared database. For stronger isolation, use separate deployments and databases. Use an identity-aware proxy for organizational sign-in and MFA. See [operations](docs/operations.md) for limits.
+
+### Give a teammate access
+
+The default Docker address works only on the computer running the app. For remote teammates, [configure HTTPS and the proxy](docs/operations.md#deployment-boundary) first. Cloning the repository creates a separate installation with its own data.
+
+1. Generate a fresh token using the command above. Choose the least privileged role that supports the person's work.
+2. Append an entry to the existing `WORKSPACE_KEYS` line in `.env`. To share the default workspace with an editor, the format is `WORKSPACE_KEYS=default:admin:<existing-token>,default:editor:<new-token>`. Replace both placeholders with real tokens. Keep the existing admin token.
+3. Run `docker compose up -d --force-recreate --no-deps app` on the configured host. Send the teammate the server URL and only their token through a secure channel. To revoke access, remove their entry and recreate the app again.
 
 ## REST API
 
@@ -160,6 +185,8 @@ python -m pip install playwright
 python -m playwright install chromium
 python tests/browser_smoke.py
 ```
+
+**Live provider check.** Groq (`openai/gpt-oss-120b`) generated an email for a fictional lead through the Docker stack. The saved draft included a subject, the correct 30-minute onboarding duration and the supporting passage. Gemini, Z.ai, NVIDIA, Cloudflare and OpenRouter have automated integration coverage with simulated responses. Live generation for those five remains unverified.
 
 CI checks Python 3.12, 3.13 and 3.14, Chromium and a migrated Compose stack. Tests use simulated provider responses and synthetic embeddings. They cover routing and failure handling without using live keys. Test each configured endpoint in **Providers** before using real data. The [PostgreSQL check](tests/postgres_smoke.py) verifies the index, role and vector retrieval with a rolled-back fixture.
 
