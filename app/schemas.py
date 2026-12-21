@@ -88,6 +88,7 @@ class DraftRequest(Input):
     extra_context: str = Field(default="", max_length=3000)
     provider: ProviderId | Literal["local"] = "local"
     allow_fallback: bool = False
+    use_draft_history: bool = False
     semantic: bool = False
 
 

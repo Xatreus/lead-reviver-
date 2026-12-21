@@ -65,6 +65,8 @@ def create_draft(db, user, lead_id, request):
     primary = request.provider
     if primary == "local" and (request.semantic or request.allow_fallback):
         raise HTTPException(422, "Local drafting does not contact external services.")
+    if primary == "local" and request.use_draft_history:
+        raise HTTPException(422, "Draft history is available for AI drafting only.")
     route = {}
     if primary != "local":
         for name in [primary, *(ai.backups() if request.allow_fallback else [])]:
@@ -89,6 +91,19 @@ def create_draft(db, user, lead_id, request):
         "context": request.extra_context,
         "references": [{"title": r["title"], "passage": r["content"]} for r in refs],
     }
+
+    if request.use_draft_history:
+        # The lead has already been authorized. Retain only wording, never the
+        # previous knowledge snapshots, destinations, credentials or provider state.
+        previous = db.scalars(
+            select(Draft)
+            .filter_by(lead_id=lead.id, channel=request.channel)
+            .order_by(Draft.id.desc())
+            .limit(3)
+        ).all()
+        data["unsent_drafts"] = [
+            {"subject": item.subject[:160], "body": item.body[:800]} for item in reversed(previous)
+        ]
 
     attempts = []
     chosen, model = "local", "template-v1"
