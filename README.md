@@ -193,3 +193,7 @@ CI checks Python 3.12, 3.13 and 3.14, Chromium and a migrated Compose stack. Tes
 The API uses FastAPI, Pydantic, SQLAlchemy, Alembic and HTTPX. Static browser assets need no build step. Update dependencies in `pyproject.toml` and regenerate the production lock with `uv pip compile pyproject.toml --universal --generate-hashes --output-file requirements.txt`. Rebuild and retest before upgrading.
 
 [MIT license](LICENSE)
+
+## Reuse previous wording
+
+For AI drafts, check **Share up to 3 recent unsent drafts** or pass `"use_draft_history": true` to `POST /api/leads/{id}/draft`. This is off by default. Only drafts for the current workspace, lead and channel qualify. The selected provider and any explicitly allowed backups receive the same excerpts (160 subject characters and 800 body characters per draft). The excerpts are wording examples. They do not establish previous contact or product facts. The current knowledge search supplies those facts. Local templates do not use this option. Delete saved drafts to remove them from future context.

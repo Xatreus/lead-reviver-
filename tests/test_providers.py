@@ -179,3 +179,37 @@ def test_missing_email_subject_is_completed_before_saving(client, monkeypatch, m
     assert draft["subject"] == "Following up with Maple Studio"
     assert draft["body"] == "Hello"
     assert client.get("/api/leads/1/drafts").json()[0] == draft
+
+
+def test_draft_memory_is_scoped_opt_in_and_frozen_for_backups(client, monkeypatch):
+    for key in ["GROQ_API_KEY", "ZAI_API_KEY"]:
+        monkeypatch.setenv(key, "fake-secret-token")
+    monkeypatch.setenv("AI_FALLBACK_ORDER", "groq,zai")
+    calls = []
+
+    def respond(req):
+        calls.append(json.loads(json.loads(req.content)["messages"][1]["content"]))
+        if req.url.host == "api.groq.com":
+            return httpx.Response(429)
+        return ok(f"Draft number {len(calls)}?")
+
+    intercept(monkeypatch, respond)
+    for name in ["Sam", "Alex"]:
+        client.post("/api/leads", json={"name": name})
+    url = "/api/leads/1/draft"
+    for _ in range(4):
+        assert client.post(url, json={"provider": "zai"}).is_success
+    client.post("/api/leads/2/draft", json={"provider": "zai"})
+    client.post(url, json={"provider": "zai", "channel": "sms"})
+    assert all("unsent_drafts" not in call for call in calls)
+    response = client.post(
+        url, json={"provider": "groq", "use_draft_history": True, "allow_fallback": True}
+    )
+    assert response.json()["attempts"] == ["groq", "zai"]
+    assert calls[-1] == calls[-2]
+    assert [row["body"] for row in calls[-1]["unsent_drafts"]] == [
+        "Draft number 2?",
+        "Draft number 3?",
+        "Draft number 4?",
+    ]
+    assert client.post(url, json={"use_draft_history": True}).status_code == 422

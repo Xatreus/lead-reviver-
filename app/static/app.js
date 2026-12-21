@@ -314,6 +314,7 @@ async function showTab(l) {
     <label>Goal<input name="goal" required maxlength="500" value="Restart the conversation" list="goals"></label>
     <datalist id="goals"><option>Restart the conversation</option><option>Schedule a short call</option><option>Share more details</option></datalist>
     <div id="remote" hidden><label>Additional context<textarea name="extra_context" maxlength="3000"></textarea></label>
+    <label class="check"><input type="checkbox" name="use_draft_history">Share up to 3 recent unsent drafts for this lead and channel with the selected model and allowed backups</label>
     <p id="disclosure"></p><label id="backups" class="check"><input type="checkbox" name="allow_fallback"><span></span></label>
     <label class="check" ${ready("gemini") ? "" : "hidden"}><input type="checkbox" name="semantic">Send query context to Gemini for semantic search</label></div>
     <small id="localHelp">Offline template for a check-in, call or overview. It can include a matching sentence from Knowledge.</small>
@@ -336,6 +337,7 @@ async function showTab(l) {
     $("#backups").hidden = !backups.length;
     $("#backups span").textContent = "Allow backups in order · " + backups.map(providerName).join(", ");
     f.elements.allow_fallback.checked = false;
+    f.elements.use_draft_history.checked = false;
     f.elements.semantic.checked = false;
     $("#disclosure").textContent =
       providerName(id) +
